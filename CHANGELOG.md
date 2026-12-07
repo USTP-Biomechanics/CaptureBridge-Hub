@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (branch fastm2s-frame-api)
+## Unreleased
 
 - Optional local frame API (`phone_stream.frame_api`, off by default): a TCP
   server on `127.0.0.1:47800` forwards the phone preview JPEGs the Hub
