@@ -38,7 +38,9 @@
     "max_fps": 20,
     "jpeg_quality": 70,
     "max_dimension": 1280,
-    "socket_buffer_bytes": 4194304
+    "socket_buffer_bytes": 4194304,
+    "frame_api": false,
+    "frame_api_port": 47800
   },
   "phone_transport": {
     "mode": "adb_reverse_first",

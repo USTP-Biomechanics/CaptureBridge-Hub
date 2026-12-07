@@ -8,6 +8,8 @@ import time
 import tkinter as tk
 from typing import Callable, Dict, Optional
 
+from frame_api import DEFAULT_FRAME_API_PORT, FrameApiServer
+
 
 PHONE_PREVIEW_MAGICS = (bytes((70, 76, 51, 68)),)
 UDP_VERSION = 1
@@ -32,8 +34,12 @@ class PhoneStreamConfig:
         jpeg_quality: int = 70,
         max_dimension: int = 1280,
         socket_buffer_bytes: int = 4 * 1024 * 1024,
+        frame_api: bool = False,
+        frame_api_port: int = DEFAULT_FRAME_API_PORT,
     ):
         self.enabled = enabled
+        self.frame_api = frame_api              # opt-in: forward phone frames to local programs (frame_api.py)
+        self.frame_api_port = frame_api_port
         self.udp_port = udp_port
         self.max_fps = max_fps
         self.jpeg_quality = jpeg_quality
@@ -55,6 +61,8 @@ class PhoneStreamConfig:
                 256 * 1024,
                 64 * 1024 * 1024,
             ),
+            frame_api=bool(raw.get("frame_api", False)),
+            frame_api_port=_clamp_int(raw.get("frame_api_port"), DEFAULT_FRAME_API_PORT, 1024, 65535),
         )
 
     def build_start_payload(self, host: str, protocol: str = "udp", stream_key: str = "") -> str:
@@ -675,10 +683,16 @@ class PhoneStreamPane:
         self.previews_frame = tk.Frame(preview_frame)
         self.previews_frame.grid(row=0, column=0, sticky="nsew")
 
+        self.frame_api = None
+        if self.config.frame_api:
+            try:
+                self.frame_api = FrameApiServer(self.config.frame_api_port, log=self.log)
+            except OSError as exc:
+                self.log(f"Frame API could not start on port {self.config.frame_api_port}: {exc}")
         self.receiver = UdpPhoneStreamReceiver(
             port=self.config.udp_port,
             socket_buffer_bytes=self.config.socket_buffer_bytes,
-            on_frame=self._on_frame,
+            on_frame=self._on_receiver_frame,
             log_callback=self.log,
         )
         self.update_clients(self.get_clients())
@@ -707,6 +721,9 @@ class PhoneStreamPane:
             self._status_after_id = None
 
         self.receiver.close()
+        if self.frame_api is not None:
+            self.frame_api.close()
+            self.frame_api = None
         try:
             self.frame.destroy()
         except tk.TclError:
@@ -909,6 +926,25 @@ class PhoneStreamPane:
                 self.log(f"Phone stream diagnostic: {detail}")
 
         self._status_after_id = self.frame.after(1000, self._poll_receiver_status)
+
+    def _on_receiver_frame(self, source_id: str, jpeg_bytes: bytes, meta: dict):
+        frame_api = self.frame_api
+        if frame_api is not None:       # before the preview's own checks: forwarded even while the preview is paused
+            try:
+                frame_api.offer(self._frame_api_phone_name(source_id), source_id, jpeg_bytes, meta)
+            except Exception as exc:  # noqa: BLE001  (the preview must keep running)
+                self.log(f"Frame API: frame not forwarded ({type(exc).__name__}: {exc})")
+        self._on_frame(source_id, jpeg_bytes, meta)
+
+    def _frame_api_phone_name(self, source_id: str) -> str:
+        """The phone's name (as the preview matches it: stream key or IP); the source id if unknown."""
+        try:
+            for client in list(self.clients_by_key.values()):
+                if client.get("key") == source_id or client.get("addr", ("", 0))[0] == source_id:
+                    return str(client.get("name") or source_id)
+        except (AttributeError, RuntimeError, TypeError):
+            pass
+        return source_id
 
     def _on_frame(self, source_id: str, jpeg_bytes: bytes, meta: dict):
         if self.closed or self.display_suspended:

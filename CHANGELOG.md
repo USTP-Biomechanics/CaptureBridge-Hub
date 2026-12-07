@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (branch fastm2s-frame-api)
+
+- Optional local frame API (`phone_stream.frame_api`, off by default): a TCP
+  server on `127.0.0.1:47800` forwards the phone preview JPEGs the Hub
+  receives to local programs such as FastM2S live mode. One-slot buffer per
+  client, so a slow client never delays the Hub. Protocol in the README.
+- `tools/fake_phone_stream.py` sends a video as a phone preview stream for
+  tests without a phone.
+
 ## v1.0.12 - 2026-10-21
 
 - Update the portable-release and source-install Pillow requirement to 13.0.0,

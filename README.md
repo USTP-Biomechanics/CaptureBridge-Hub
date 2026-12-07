@@ -333,6 +333,7 @@ submission compatibility.
 - [src/phone_protocol.py](src/phone_protocol.py): battery/status parsing and
   thread-safe phone clock synchronization
 - [src/phone_stream.py](src/phone_stream.py): UDP/TCP phone preview receiver and Tk preview UI
+- [src/frame_api.py](src/frame_api.py): opt-in local frame API (phone preview frames for local programs)
 - [src/android_adb.py](src/android_adb.py): Android device discovery and ADB reverse helpers
 - [src/lag_test/](src/lag_test/): timing target, video analyzer, and report writer for lag tests
 - [app_config.json](app_config.json): save path, naming fields, and stream settings
@@ -341,6 +342,7 @@ submission compatibility.
 - [Setup_CaptureBridge_Hub.bat](Setup_CaptureBridge_Hub.bat): normal setup helper
 - [src/ArduinoBridge/](src/ArduinoBridge/): Arduino sketch and Vicon monitor definition
 - [packaging/](packaging/): offline ZIP builder and files copied into the package
+- [tools/fake_phone_stream.py](tools/fake_phone_stream.py): sends a video as a phone preview stream (tests)
 
 ## Main Features
 
@@ -390,6 +392,31 @@ Stream settings live under `phone_stream` in [app_config.json](app_config.json):
 - `jpeg_quality`
 - `max_dimension`
 - `socket_buffer_bytes`
+- `frame_api`, `frame_api_port`: see [Frame API](#frame-api-for-local-programs)
+
+### Frame API For Local Programs
+
+Off by default. With `"frame_api": true` under `phone_stream`, the Hub starts a
+local TCP server on `127.0.0.1:47800` (`frame_api_port`) together with the
+stream receiver. It forwards every completed phone preview JPEG, as received
+and without decoding, to local programs such as FastM2S live mode
+(`fastm2s live --hub`). Frames are forwarded also while the preview is paused;
+nothing else in the Hub changes.
+
+- A client sends one JSON line `{"subscribe": "<phone name, IP or stream key>"}`
+  (or `"all"`); no frames are sent before that.
+- Each message is a 4-byte header length and a 4-byte payload length
+  (big-endian), a JSON header, then the payload. Frames:
+  `{"type": "frame", "phone", "source_ip", "frame_id", "timestamp_ms",
+  "width", "height", "rotation", "received_ms"}` with the JPEG as payload
+  (`source_ip` is the stream key for USB streams). Once per second:
+  `{"type": "phones", "phones": [{"name", "source_ip", "fps"}]}`.
+- Each client keeps only the newest unsent frame, so a slow client loses frames
+  but never delays the Hub.
+
+To test without a phone, `python tools/fake_phone_stream.py walk.mp4` sends a
+video to the stream port in the phone's format (the preview itself shows only
+connected phones; the frame API forwards every source, named by its IP).
 
 Transport settings live under `phone_transport` in [app_config.json](app_config.json):
 

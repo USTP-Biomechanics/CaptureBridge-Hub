@@ -150,6 +150,8 @@ DEFAULT_APP_CONFIG = {
         "jpeg_quality": 70,
         "max_dimension": 1280,
         "socket_buffer_bytes": 4194304,
+        "frame_api": False,
+        "frame_api_port": 47800,
     },
     "camera_defaults": {
         "preferred_width": DEFAULT_CAMERA_WIDTH,
