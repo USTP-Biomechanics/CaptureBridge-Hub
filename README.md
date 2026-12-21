@@ -1,5 +1,10 @@
 # CaptureBridge Hub
 
+**Looking for Start FastM2S Live?** Download and extract the [development ZIP](https://github.com/USTP-Biomechanics/CaptureBridge-Hub/archive/refs/heads/dev.zip)
+or check out `dev`. Close any other Hub instance and run `Run_CaptureBridge_Hub.bat`
+from this folder. See the [Windows setup and live controls](#fastm2s-live-in-the-hub).
+The published v1.0.12 portable release predates the integration.
+
 CaptureBridge is a local or USB-connected acquisition system for smartphone-based
 markerless motion-analysis workflows. CaptureBridge Hub is the Windows desktop
 control app: it connects to CaptureBridge Android clients over a local network
@@ -7,8 +12,7 @@ or USB/ADB reverse transport, keeps capture names and camera settings aligned,
 starts and stops all phones together, transfers recordings back to the PC, and
 can bridge trigger events to Arduino and Vicon lab workflows.
 
-The goal is repeatable acquisition, not a locked-in analysis algorithm. The Hub
-collects organized phone videos and metadata that can be used downstream with
+The Hub collects organized phone videos and metadata that can be used downstream with
 single-camera monocular analysis, multi-camera reconstruction, video-to-pose
 workflows, mesh-based pose estimation, or OpenSim-compatible
 inverse-kinematics pipelines.
@@ -32,8 +36,8 @@ phones, started and stopped at scheduled times, and transferred to the PC.
 timecode appeared on the PC display with the phone's timestamp of the frame
 that shows it. (4) Residuals of 1200 start and stop frames recorded with one
 Samsung Galaxy S25 Ultra, Hub v1.0.11, and Android v1.0.17; details are in
-[validation](validation/README.md). (5) The analysis tools named are intended
-uses, not validated integrations shipped with CaptureBridge.
+[validation](validation/README.md). (5) The figure shows possible downstream
+uses. The timing study measured acquisition and excluded live pose estimation.
 
 ## Companion Android App
 
@@ -63,7 +67,7 @@ required for TCP `6000`, UDP `6000`, and the phone streaming UDP port `6101`.
 
 ## Quick Start
 
-For normal use, download the portable release ZIP from the
+For capture and transfer with the published release, download the portable ZIP from the
 [CaptureBridge Hub v1.0.12 release](https://github.com/USTP-Biomechanics/CaptureBridge-Hub/releases/tag/v1.0.12),
 extract it, download and install the Android APK from the
 [CaptureBridge Android v1.0.17 release](https://github.com/USTP-Biomechanics/CaptureBridge-Android/releases/tag/v1.0.17),
@@ -126,7 +130,8 @@ If setup reports that Python is missing, install Python 3.11 or newer for Window
 
 ![Annotated CaptureBridge Hub main window](docs/images/hub-main-window.png)
 
-The red labels in the screenshot mark the main operator areas:
+The screenshot shows the acquisition controls. On `dev`, the optional
+FastM2S controls sit between **Streams** and **Live Preview**.
 
 - **A**: Global camera profile for shutter, resolution, FPS, and ISO. These
   settings are synced to the connected phones before capture. A shorter
@@ -262,6 +267,14 @@ FILE_DONE are verified. An interrupted or invalid transfer removes its partial
 file. These controls reduce accidental or malicious writes, but they do not add
 confidentiality to an unencrypted network connection.
 
+Local programs can subscribe to preview images while a frame server runs.
+Starting FastM2S Live shares one selected preview on a temporary loopback
+port. Enabling the standalone API separately shares all incoming previews,
+even while the display is paused. Only confirm a trusted FastMesh2Sim
+installation. The Hub stores its path in `%LOCALAPPDATA%\CaptureBridge-Hub\fastm2s.txt`
+and angle selections and target ranges in `fastm2s-angles.json` beside it.
+These preferences contain no images or measured trajectories.
+
 Battery messages contain only the latest integer charge percentage, normalized
 charge state, and plugged source. The Hub displays these values and does not
 persist a battery history or estimate current, power, energy, or battery life.
@@ -337,6 +350,8 @@ submission compatibility.
   thread-safe phone clock synchronization
 - [src/phone_stream.py](src/phone_stream.py): UDP/TCP phone preview receiver and Tk preview UI
 - [src/frame_api.py](src/frame_api.py): opt-in local frame API (phone preview frames for local programs)
+- [Live controls](src/fastm2s_controls.py) and [preview window](src/fastm2s_view.py)
+- [Installation and process management](src/fastm2s_client.py) and the [worker](src/fastm2s_worker.py) that runs in the separate FastM2S environment
 - [src/android_adb.py](src/android_adb.py): Android device discovery and ADB reverse helpers
 - [src/lag_test/](src/lag_test/): timing target, video analyzer, and report writer for lag tests
 - [app_config.json](app_config.json): save path, naming fields, and stream settings
@@ -401,15 +416,17 @@ Stream settings live under `phone_stream` in [app_config.json](app_config.json):
 
 The Windows `dev` branch supports a separate native FastMesh2Sim installation.
 The Hub works on its own for preview, capture and transfer. FastM2S, the model
-files and the GPU runtime are separate downloads. The released Hub v1.0.12
-does not include these controls.
+files and the GPU runtime are separate downloads. We tested the
+[development controls](https://github.com/USTP-Biomechanics/CaptureBridge-Hub/tree/e95518511e0f3dc8033d8a6dae56f9c18843e77f)
+with FastMesh2Sim 3.8.1. The FastMesh2Sim repository is private during
+development. Its links may show a 404 unless you sign in with access.
 
 1. If you have repository access, follow the
    [FastMesh2Sim installation guide](https://github.com/marksimonlehner/FastMesh2Sim#install).
    Use the native Windows installer with its own Python 3.12 environment and
    a supported NVIDIA GPU. Use a Hugging Face account with approval for the
    gated SAM files or supply your approved copies as described in that guide.
-2. Launch the development Hub and check the phone under **Streams**. Wait
+2. [Run the development Hub](#repo-run-for-development) and check the phone under **Streams**. Wait
    for a moving preview. With several streams, choose one beside the Live button.
 3. Check the detected version under **Settings → Installation**. Use **Choose folder** to
    select the folder containing `fastm2s.bat` if needed. **Complete setup**
@@ -429,14 +446,15 @@ does not include these controls.
 The current FastM2S Live model provides 30 angles in degrees. Each side
 has hip flexion, adduction and rotation, knee flexion, ankle, subtalar and
 toe (MTP) angles, shoulder flexion, adduction and rotation, elbow flexion
-and forearm pronation/supination. The pelvis and lumbar spine each have
-three more angles. Pelvis translations use metres and are excluded.
+and forearm pronation/supination. The six central angles are pelvic tilt,
+obliquity and rotation, and lumbar extension, bending and rotation.
+Pelvis translations use metres and are excluded.
 
 **Settings → Display and feedback** lets you replace the graphs with one
 angle and a target interval in degrees. Mirroring preserves anatomical left
 and right. The Hub remembers graph choices, feedback angle and target range
-on this PC. The delay counter measures solver delay in frames, excluding
-camera, network and display time.
+on this PC. To restore the graphs, turn off **Show participant feedback**
+and enable **Show angle graphs** under **OpenSim angles**.
 
 Use **New subject** when the participant changes and **Recalibrate** after
 moving the camera. **Stop live** restores the raw preview without stopping
@@ -448,6 +466,26 @@ Live opens a temporary server on `127.0.0.1` for the selected preview.
 Other programs on this PC can subscribe while Live runs. The separate
 FastM2S process sends synchronized video and angles back through a pipe.
 The standalone API setting below stays unchanged and can remain off.
+
+#### How often tracking updates
+
+The default preview limit is 20 fps, one frame every 50 ms at that rate.
+The phone can record at a different rate. FastM2S checks tracking on every
+processed preview frame and estimates a new mesh for each usable frame
+after calibration. Busy stages can skip frames. The FPS counter reports
+processing throughput. **Skipped** counts gaps in the worker's input sequence.
+
+The worker keeps the source image and its mesh together. When OpenSim
+finishes, the worker looks up the image and mesh by the returned frame
+index. It may briefly hold the previous matched view while waiting.
+At 20 fps the matching history covers up to 0.3 seconds of source time.
+Expired results are discarded. Tracking loss clears the history.
+
+**Delay** counts preview frames between the input being processed and
+the displayed solution. Two frames correspond to about 100 ms at 20 fps
+or 67 ms at 30 fps. This excludes camera, network and display delays.
+Filtering can shift the estimated pose slightly during rapid movement.
+The Hub's [lag test](#lag-test) measures recording timing separately.
 
 ### Frame API For Local Programs
 
@@ -894,6 +932,20 @@ Payload notes:
 - Confirm `phone_stream.enabled` is `true` in [app_config.json](app_config.json).
 - Confirm the phone is checked in the `Streams` section.
 - Check the app log for UDP diagnostics.
+
+### FastM2S Live Does Not Start
+
+- **No Live button** — check that you launched `dev` and enabled phone previews.
+- **Install FastM2S** — this button opens guidance. Install the native Windows
+  version separately, then use **Settings → Installation → Choose folder**.
+  Point it to the folder containing `fastm2s.bat`.
+- **Start is disabled** — check a phone under **Streams** and finish any lag
+  test. Verify moving video before starting Live.
+- **Only a skeleton or no angles** — keep the whole body in frame with space
+  around it. Wait for calibration. Use **New subject** if another person
+  was selected, or **Recalibrate** if the phone moved.
+- **Need motion files** — transfer the original video and run FastM2S
+  offline, or use the standalone client with `--save`. Hub Live is a preview.
 
 ### Arduino Upload Fails With `Access is denied`
 

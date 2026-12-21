@@ -15,6 +15,17 @@ Start:
   6. Allow Windows firewall access on Private networks if prompted.
   7. Start the CaptureBridge Android app and confirm the phone appears in the hub.
 
+Optional FastM2S Live (development builds)
+  The portable runtime covers Hub acquisition. Install FastMesh2Sim separately
+  on Windows with its approved model files and GPU engines. No weights or
+  FastMesh2Sim installation are bundled here.
+  Select a phone under Streams. In Settings > Installation, verify the folder
+  containing fastm2s.bat. Click Start FastM2S Live. Leave frame_api off.
+  Local programs can read that preview while Live runs. Use Settings >
+  OpenSim angles for graphs and Display and feedback for a target range.
+  Detach moves the view to another screen. Stop live restores raw video.
+  The overlay stays on the PC and the recording remains unchanged.
+
 Network ports:
   - TCP 6000 for phone control and file transfer
   - UDP 6000 for phone discovery
