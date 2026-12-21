@@ -164,6 +164,9 @@ Write-Host "Copying minimal app files..."
 Copy-RequiredFile -Source (Join-Path $repoRoot "src\tcp_arduino_sync.py") -Destination $appDir
 Copy-RequiredFile -Source (Join-Path $repoRoot "src\phone_stream.py") -Destination $appDir
 Copy-RequiredFile -Source (Join-Path $repoRoot "src\frame_api.py") -Destination $appDir
+foreach ($module in @("fastm2s_controls", "fastm2s_client", "fastm2s_view", "fastm2s_worker")) {
+    Copy-RequiredFile -Source (Join-Path $repoRoot "src\$module.py") -Destination $appDir
+}
 Copy-RequiredFile -Source (Join-Path $repoRoot "src\phone_protocol.py") -Destination $appDir
 Copy-RequiredFile -Source (Join-Path $repoRoot "src\android_adb.py") -Destination $appDir
 Copy-RequiredFile -Source (Join-Path $repoRoot "requirements.txt") -Destination $appDir
@@ -378,7 +381,7 @@ print('runtime ok: ' + ', '.join(f'{name}=={actual[name]}' for name in expected)
     Write-Host "Verifying staged CaptureBridge Hub imports..."
     Push-Location $appDir
     try {
-        & $pythonExe -B -c "import android_adb, frame_api, phone_protocol, phone_stream, tcp_arduino_sync; print('staged app imports ok')"
+        & $pythonExe -B -c "import android_adb, fastm2s_controls, fastm2s_worker, frame_api, phone_protocol, phone_stream, tcp_arduino_sync; print('staged app imports ok')"
         if ($LASTEXITCODE -ne 0) {
             throw "Staged CaptureBridge Hub import verification failed with exit code $LASTEXITCODE"
         }

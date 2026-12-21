@@ -116,6 +116,9 @@ repository.
    USB/ADB reverse first, then fall back to Wi-Fi discovery.
 6. Confirm the phones appear in CaptureBridge Hub.
 
+On the development branch, you can optionally [run FastM2S Live](#fastm2s-live-in-the-hub)
+on one of the phone previews.
+
 If setup reports that Python is missing, install Python 3.11 or newer for Windows and run
 [Run_CaptureBridge_Hub.bat](Run_CaptureBridge_Hub.bat) again.
 
@@ -393,6 +396,45 @@ Stream settings live under `phone_stream` in [app_config.json](app_config.json):
 - `max_dimension`
 - `socket_buffer_bytes`
 - `frame_api`, `frame_api_port`: see [Frame API](#frame-api-for-local-programs)
+
+### FastM2S Live In The Hub
+
+The Windows `dev` branch supports a separate native FastMesh2Sim installation.
+The Hub works on its own for preview, capture and transfer. FastM2S, the model
+files and the GPU runtime are separate downloads. The released Hub v1.0.12
+does not include these controls.
+
+1. If you have repository access, follow the
+   [FastMesh2Sim installation guide](https://github.com/marksimonlehner/FastMesh2Sim#install).
+   Use the native Windows installer with its own Python 3.12 environment and
+   a supported NVIDIA GPU. Use a Hugging Face account with approval for the
+   gated SAM files or supply your approved copies as described in that guide.
+2. Launch the development Hub and check the phone under **Streams**. Wait
+   for a moving preview. With several streams, choose one beside the Live button.
+3. Check the detected version under **Settings**. Use **Choose folder** to
+   select the folder containing `fastm2s.bat` if needed. **Complete setup**
+   runs `fastm2s setup --live` when engine files are missing.
+4. Click **Start FastM2S Live** and confirm the trusted folder and Python
+   executable on first use. Keep the person's whole body in frame during
+   startup and calibration. The raw preview stays visible as the models load.
+5. Choose **OpenSim**, **Skeleton**, **Mesh**, **Mesh + bones** or **Original**.
+   **Detach** moves the preview to a separate window. F11 toggles fullscreen,
+   Esc leaves fullscreen, and closing that window docks it again.
+6. Under **Settings**, choose angle graphs or participant feedback with a
+   joint, side and target interval in degrees. Mirroring keeps anatomical
+   left and right labels. The delay counter measures solver delay in frames,
+   excluding camera, network and display time.
+
+Use **New subject** when the participant changes and **Recalibrate** after
+moving the camera. **Stop live** restores the raw preview without stopping
+the phone stream. Deselecting or disconnecting that phone, starting a lag
+test or closing the Hub also stops Live. Start it again after the lag test.
+The overlays appear only in the desktop preview. Recordings stay unchanged.
+
+Live opens a temporary server on `127.0.0.1` for the selected preview.
+Other programs on this PC can subscribe while Live runs. The separate
+FastM2S process sends synchronized video and angles back through a pipe.
+The standalone API setting below stays unchanged and can remain off.
 
 ### Frame API For Local Programs
 

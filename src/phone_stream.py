@@ -471,6 +471,7 @@ class PhoneStreamPanel:
         self._pil_image_module = None
         self._pil_image_tk_module = None
         self._resampling_filter = None
+        self.analysis_active = False
         self.image_label.bind("<Configure>", self._on_image_label_configure, add="+")
         self.frame.bind("<Configure>", self._on_image_label_configure, add="+")
         self._worker = threading.Thread(target=self._worker_loop, daemon=True)
@@ -479,6 +480,9 @@ class PhoneStreamPanel:
     def destroy(self):
         self._stop_event.set()
         self._frame_event.set()
+        if self._resize_after_id is not None:
+            self.frame.after_cancel(self._resize_after_id)
+            self._resize_after_id = None
         if self._worker.is_alive():
             self._worker.join(timeout=1.0)
         try:
@@ -547,7 +551,7 @@ class PhoneStreamPanel:
                 return
 
     def _apply_render_result(self, image, status_text: str):
-        if not self.frame.winfo_exists():
+        if self.analysis_active or not self.frame.winfo_exists():
             return
         self.status_var.set(status_text)
         if image is None:
@@ -609,7 +613,7 @@ class PhoneStreamPanel:
 
     def _refresh_image_display(self):
         self._resize_after_id = None
-        if self._current_image is None or not self.frame.winfo_exists():
+        if self.analysis_active or self._current_image is None or not self.frame.winfo_exists():
             return
 
         if self._pil_image_tk_module is None:
@@ -633,6 +637,17 @@ class PhoneStreamPanel:
         display_image.thumbnail((available_width, available_height), self._resampling_filter)
         self._photo_image = image_tk_module.PhotoImage(display_image)
         self.image_label.configure(image=self._photo_image, text="")
+
+    def set_analysis_active(self, active: bool):
+        self.analysis_active = active
+        if active:
+            self.image_label.grid_remove()
+            self.status_label.grid_remove()
+        else:
+            self._current_image = self._photo_image = None
+            self.image_label.configure(image="", text="Waiting for stream frames...")
+            self.image_label.grid()
+            self.status_label.grid()
 
 
 class PhoneStreamPane:
@@ -668,7 +683,7 @@ class PhoneStreamPane:
 
         self.frame = tk.Frame(parent)
         self.frame.columnconfigure(0, weight=1)
-        self.frame.rowconfigure(1, weight=1)
+        self.frame.rowconfigure(2, weight=1)
 
         stream_selector = tk.LabelFrame(self.frame, text="Streams", padx=6, pady=6)
         stream_selector.grid(row=0, column=0, sticky="ew", pady=(0, 6))
@@ -677,11 +692,20 @@ class PhoneStreamPane:
         self.clients_frame.grid(row=0, column=0, sticky="ew")
 
         preview_frame = tk.LabelFrame(self.frame, text="Live Preview", padx=6, pady=6)
-        preview_frame.grid(row=1, column=0, sticky="nsew")
+        preview_frame.grid(row=2, column=0, sticky="nsew")
         preview_frame.columnconfigure(0, weight=1)
         preview_frame.rowconfigure(0, weight=1)
         self.previews_frame = tk.Frame(preview_frame)
         self.previews_frame.grid(row=0, column=0, sticky="nsew")
+
+        self.fastm2s = None
+        try:
+            from fastm2s_controls import LiveControls
+
+            self.fastm2s = LiveControls(self.frame, self.panels, self.log)
+            self.fastm2s.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+        except Exception as exc:
+            self.log(f"Optional FastM2S controls unavailable ({exc})")
 
         self.frame_api = None
         if self.config.frame_api:
@@ -702,6 +726,9 @@ class PhoneStreamPane:
         if self.closed:
             return
         self.closed = True
+
+        if self.fastm2s is not None:
+            self.fastm2s.close()
 
         for client_key, selected_var in list(self.client_vars.items()):
             if selected_var.get():
@@ -734,6 +761,8 @@ class PhoneStreamPane:
             return
 
         next_clients_by_key = {client["key"]: client for client in clients}
+        if self.fastm2s is not None and self.fastm2s.active_key not in next_clients_by_key:
+            self.fastm2s.stop_live()
         for client_key in list(self.clients_by_key.keys()):
             if client_key not in next_clients_by_key:
                 selected_var = self.client_vars.get(client_key)
@@ -760,6 +789,8 @@ class PhoneStreamPane:
 
     def set_display_suspended(self, suspended: bool):
         self.display_suspended = bool(suspended)
+        if self.fastm2s is not None:
+            self.fastm2s.set_suspended(self.display_suspended)
         state = "Preview paused for lag test" if self.display_suspended else "Preview resumed"
         for client_key in self._selected_client_keys():
             self.set_stream_state(client_key, state)
@@ -811,6 +842,8 @@ class PhoneStreamPane:
 
     def _rebuild_preview_grid(self):
         selected_keys = self._selected_client_keys()
+        if self.fastm2s is not None:
+            self.fastm2s.set_streams([(key, self.get_client_label(self.clients_by_key[key])) for key in selected_keys])
 
         panel_frames = {panel.frame for panel in self.panels.values()}
         for child in list(self.previews_frame.winfo_children()):
@@ -1000,5 +1033,7 @@ class PhoneStreamPane:
                     "Phone stream received a frame, but that phone is not enabled: "
                     f"{source_id}"
                 )
+            return
+        if self.fastm2s is not None and self.fastm2s.offer(client["key"], jpeg_bytes, meta):
             return
         panel.submit_frame(jpeg_bytes, meta)

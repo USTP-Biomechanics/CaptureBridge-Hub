@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Start and stop an installed FastM2S Live worker on one phone preview.
+  The desktop Hub can display synchronized skeleton, mesh and OpenSim
+  overlays with angle graphs, mirrored feedback and a detachable window.
+  Live uses a temporary local frame server and leaves recordings unchanged.
+
 - Optional local frame API (`phone_stream.frame_api`, off by default): a TCP
   server on `127.0.0.1:47800` forwards the phone preview JPEGs the Hub
   receives to local programs such as FastM2S live mode. One-slot buffer per
