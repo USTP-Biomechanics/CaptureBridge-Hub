@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Request 30 fps previews by default. With compatible Android and FastM2S
+  builds, use frame-matched camera and motion inputs for Live, show camera
+  and model fit status, and recalibrate after detected camera movement.
+  Set `phone_stream.sensor_calibration` to `false` to disable the experiment.
+
 - Choose any of the 30 live OpenSim angles for graphs and participant
   feedback. The Hub remembers graph selections and feedback targets locally.
 

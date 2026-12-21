@@ -269,7 +269,8 @@ confidentiality to an unencrypted network connection.
 
 Local programs can subscribe to preview images while a frame server runs.
 Starting FastM2S Live shares one selected preview on a temporary loopback
-port. Enabling the standalone API separately shares all incoming previews,
+port, including any camera and motion measurements sent with it.
+Enabling the standalone API separately shares all incoming previews without these measurements,
 even while the display is paused. Only confirm a trusted FastMesh2Sim
 installation. The Hub stores its path in `%LOCALAPPDATA%\CaptureBridge-Hub\fastm2s.txt`
 and angle selections and target ranges in `fastm2s-angles.json` beside it.
@@ -406,7 +407,8 @@ Stream settings live under `phone_stream` in [app_config.json](app_config.json):
 
 - `enabled`
 - `udp_port`
-- `max_fps`
+- `max_fps` sets the requested preview limit (default 30).
+- `sensor_calibration` requests camera and motion data with compatible previews (default true on dev).
 - `jpeg_quality`
 - `max_dimension`
 - `socket_buffer_bytes`
@@ -456,8 +458,8 @@ and right. The Hub remembers graph choices, feedback angle and target range
 on this PC. To restore the graphs, turn off **Show participant feedback**
 and enable **Show angle graphs** under **OpenSim angles**.
 
-Use **New subject** when the participant changes and **Recalibrate** after
-moving the camera. **Stop live** restores the raw preview without stopping
+Use **New subject** when the participant changes and **Recalibrate** if a
+camera move goes undetected. **Stop live** restores the raw preview without stopping
 the phone stream. Deselecting or disconnecting that phone, starting a lag
 test or closing the Hub also stops Live. Start it again after the lag test.
 The overlays appear only in the desktop preview. Recordings stay unchanged.
@@ -467,9 +469,39 @@ Other programs on this PC can subscribe while Live runs. The separate
 FastM2S process sends synchronized video and angles back through a pipe.
 The standalone API setting below stays unchanged and can remain off.
 
+#### Phone calibration experiment
+
+Use the [Android dev build](https://github.com/USTP-Biomechanics/CaptureBridge-Android/tree/dev)
+(**CaptureBridge Sensors**) and the latest FastMesh2Sim main with Hub dev.
+Mount the rear camera at 1× in a normal video mode. Connect over USB or a
+trusted Wi-Fi network. The Hub requests measurements when preview starts.
+Set `phone_stream.sensor_calibration` to `false` in `app_config.json` and
+restart the Hub to disable this experiment.
+
+- **Phone · ready** means the preview has stable focal and gravity readings.
+  **Phone · stable** means FastM2S used both during calibration. **Derived
+  focal** indicates an estimate from lens and sensor dimensions. These
+  indicators describe consistency and source. They cannot verify accuracy.
+- **Phone · partial** means only one input is usable. FastM2S estimates
+  missing inputs visually. **Visual fallback** uses images for both, as
+  with older apps or high-speed snapshots. An older FastM2S can still run
+  its usual visual calibration.
+- On detected movement the overlay pauses. Hold the phone still for at
+  least a second and keep the whole person visible for recalibration.
+  A sensor gap holds the existing camera. Slow moves can go undetected.
+  Use **Recalibrate** after changing zoom or if alignment looks wrong.
+- **Fit** tracks consistency with the scaled model. Sustained poor marker
+  fit plus a consistent change in both legs can trigger one automatic
+  refit while standing still. If **Check manually** persists, check the
+  view and use **New subject**. A good fit cannot verify absolute height.
+
+The temporary Live server includes the selected phone's camera parameters,
+gravity and motion readings when available. The standalone frame API strips
+these fields. Video recording and offline processing are unchanged.
+
 #### How often tracking updates
 
-The default preview limit is 20 fps, one frame every 50 ms at that rate.
+The default preview limit is 30 fps, one frame about every 33 ms at that rate.
 The phone can record at a different rate. FastM2S checks tracking on every
 processed preview frame and estimates a new mesh for each usable frame
 after calibration. Busy stages can skip frames. The FPS counter reports
@@ -478,7 +510,7 @@ processing throughput. **Skipped** counts gaps in the worker's input sequence.
 The worker keeps the source image and its mesh together. When OpenSim
 finishes, the worker looks up the image and mesh by the returned frame
 index. It may briefly hold the previous matched view while waiting.
-At 20 fps the matching history covers up to 0.3 seconds of source time.
+At 30 fps the matching history covers up to 0.3 seconds of source time.
 Expired results are discarded. Tracking loss clears the history.
 
 **Delay** counts preview frames between the input being processed and

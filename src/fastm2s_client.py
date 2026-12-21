@@ -209,12 +209,15 @@ class WorkerClient:
     def running(self):
         return self._running
 
-    def start(self, installation: Installation, port: int, phone: str):
+    def start(self, installation: Installation, port: int, phone: str, *, sensor_calibration=False):
         if installation.issue:
             raise ValueError(installation.issue)
         if not phone or not 1 <= port <= 65535:
             raise ValueError("Choose a phone and valid local port.")
-        self._launch(installation, [str(_WORKER), "--port", str(port), "--phone", phone], setup=False)
+        args = [str(_WORKER), "--port", str(port), "--phone", phone]
+        if sensor_calibration:
+            args.append("--sensor-calibration")
+        self._launch(installation, args, setup=False)
 
     def setup(self, installation: Installation):
         if installation.issue and not installation.can_setup:

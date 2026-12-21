@@ -61,6 +61,7 @@ def _coordinates(joints):
 COORDINATES = _coordinates(JOINTS)
 DEFAULT_ANGLES = _coordinates(DEFAULT_JOINTS)
 PHASES = {
+    "moving": "Camera moving",
     "lock": "Looking for full body",
     "calib": "Calibrating",
     "gap": "Keep full body in view",
@@ -279,7 +280,17 @@ class LiveView(tk.Frame):
         from PIL import Image, ImageTk
 
         canvas.delete("all")
+        calibration = self._header.get("camera") if self.detached else None
         strip = min(34, height // 6)
+        self._draw_status(canvas, width, strip)
+        if calibration:
+            fit = self._header.get("fit")
+            label = f"Camera   {calibration}"
+            if fit and self._header["state"] in ("live", "calib"):
+                label += f"      Model fit   {fit}"
+            color = AMBER if fit in ("Check fit", "Check manually") or self._header["state"] == "moving" else MUTED
+            _text(canvas, 13, strip + 7, label, 12, color)
+            strip += 23
         (w, h), panel = _layout(width, height - strip, self._angles, self._feedback, len(self._plots))
         frame = self._image
         scale = min(w / frame.width, h / frame.height)
@@ -290,7 +301,6 @@ class LiveView(tk.Frame):
             frame = frame.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         self._photo = ImageTk.PhotoImage(frame, master=canvas)
         canvas.create_image(w / 2, strip + h / 2, image=self._photo)
-        self._draw_status(canvas, width, strip)
         if panel:
             x, y, pw, ph = panel
             canvas.create_rectangle(x, y + strip, width, height, width=0, fill=PANEL)

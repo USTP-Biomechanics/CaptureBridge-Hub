@@ -17,6 +17,58 @@ UDP_HEADER_BE = struct.Struct("!4sBBIHHHHIQ")
 UDP_HEADER_LE = struct.Struct("<4sBBIHHHHIQ")
 
 
+def _strip_calibration(jpeg: bytes) -> tuple[bytes, bytes]:
+    """Unwrap only CaptureBridge's leading JPEG APP15 segment, even if sensors are disabled."""
+    if not jpeg.startswith(b"\xff\xd8\xff\xef") or jpeg[6:11] != b"CBIM1":
+        return jpeg, b""
+    # JPEG marker length includes the two length bytes, not the marker itself.
+    end = 4 + int.from_bytes(jpeg[4:6], "big")
+    if end < 11 or end >= len(jpeg) or jpeg[end] != 0xff:
+        return b"", b""  # A corrupt boundary could leak metadata. Discard this frame.
+    if jpeg[end:end + 2] == b"\xff\xef" and jpeg[end + 4:end + 9] == b"CBIM1":
+        return b"", b""
+    return jpeg[:2] + jpeg[end:], jpeg[11:end] if end <= 11 + 2048 else b""
+
+
+def _calibration_fields(data: bytes, meta: dict) -> Optional[dict]:
+    """Validate the envelope, retaining usable lens and motion fields independently."""
+    try:
+        raw = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    expected = dict(v=1, width=meta["width"], height=meta["height"], rotation=meta["rotation_quarter_turns"])
+    if not isinstance(raw, dict) or any(type(raw.get(k)) is not int or raw[k] != v for k, v in expected.items()):
+        return None
+    camera, ts_ns = raw.get("camera"), raw.get("ts_ns")
+    if not isinstance(camera, str) or not 1 <= len(camera) <= 64 or not camera.isprintable():
+        return None
+    if type(ts_ns) is not int or not 0 < ts_ns < 2**63:
+        return None
+    out = dict(expected, camera=camera, ts_ns=ts_ns)
+
+    def bounded(value, lo, hi):
+        return type(value) in (float, int) and lo <= value <= hi
+
+    k = raw.get("k")
+    if (raw.get("k_source") in ("calibrated", "derived") and isinstance(k, list) and len(k) == 4
+            and all(bounded(f, 1, 1_000_000) for f in k[:2])
+            and bounded(k[2], 0, meta["width"]) and bounded(k[3], 0, meta["height"])):
+        out.update(k=k, k_source=raw["k_source"])
+    if bounded(raw.get("age_ms"), 0, 40):
+        out["age_ms"] = raw["age_ms"]
+        up = raw.get("up")
+        if (isinstance(up, list) and len(up) == 3 and all(bounded(x, -1.01, 1.01) for x in up)
+                and 0.98 <= sum(x*x for x in up) <= 1.02):
+            out["up"] = up
+        for key, limit in (("gyro", 100), ("accel", 500)):
+            if bounded(raw.get(key), 0, limit):
+                out[key] = raw[key]
+    reason = raw.get("reason")
+    if isinstance(reason, str) and len(reason) <= 128 and reason.isprintable():
+        out["reason"] = reason
+    return out
+
+
 def _clamp_int(value, default: int, minimum: int, maximum: int) -> int:
     try:
         parsed = int(value)
@@ -30,16 +82,18 @@ class PhoneStreamConfig:
         self,
         enabled: bool = True,
         udp_port: int = 6101,
-        max_fps: int = 20,
+        max_fps: int = 30,
         jpeg_quality: int = 70,
         max_dimension: int = 1280,
         socket_buffer_bytes: int = 4 * 1024 * 1024,
         frame_api: bool = False,
         frame_api_port: int = DEFAULT_FRAME_API_PORT,
+        sensor_calibration: bool = True,
     ):
         self.enabled = enabled
         self.frame_api = frame_api              # opt-in: forward phone frames to local programs (frame_api.py)
         self.frame_api_port = frame_api_port
+        self.sensor_calibration = sensor_calibration
         self.udp_port = udp_port
         self.max_fps = max_fps
         self.jpeg_quality = jpeg_quality
@@ -52,7 +106,8 @@ class PhoneStreamConfig:
         return cls(
             enabled=bool(raw.get("enabled", True)),
             udp_port=_clamp_int(raw.get("udp_port"), 6101, 1024, 65535),
-            max_fps=_clamp_int(raw.get("max_fps"), 20, 1, 240),
+            max_fps=_clamp_int(raw.get("max_fps"), 30, 1, 240),
+            sensor_calibration=raw.get("sensor_calibration", True) is True,
             jpeg_quality=_clamp_int(raw.get("jpeg_quality"), 70, 20, 95),
             max_dimension=_clamp_int(raw.get("max_dimension"), 1280, 0, 8192),
             socket_buffer_bytes=_clamp_int(
@@ -76,6 +131,8 @@ class PhoneStreamConfig:
         }
         if stream_key:
             payload["streamKey"] = stream_key
+        if self.sensor_calibration:
+            payload["sensorCalibration"] = True
         return json.dumps(payload, separators=(",", ":"))
 
 
@@ -702,7 +759,8 @@ class PhoneStreamPane:
         try:
             from fastm2s_controls import LiveControls
 
-            self.fastm2s = LiveControls(self.frame, self.panels, self.log)
+            self.fastm2s = LiveControls(self.frame, self.panels, self.log,
+                                       sensor_calibration=self.config.sensor_calibration)
             self.fastm2s.grid(row=1, column=0, sticky="ew", pady=(0, 6))
         except Exception as exc:
             self.log(f"Optional FastM2S controls unavailable ({exc})")
@@ -961,12 +1019,19 @@ class PhoneStreamPane:
         self._status_after_id = self.frame.after(1000, self._poll_receiver_status)
 
     def _on_receiver_frame(self, source_id: str, jpeg_bytes: bytes, meta: dict):
+        jpeg_bytes, data = _strip_calibration(jpeg_bytes)
+        if not jpeg_bytes:
+            return
         frame_api = self.frame_api
         if frame_api is not None:       # before the preview's own checks: forwarded even while the preview is paused
             try:
                 frame_api.offer(self._frame_api_phone_name(source_id), source_id, jpeg_bytes, meta)
             except Exception as exc:  # noqa: BLE001  (the preview must keep running)
                 self.log(f"Frame API: frame not forwarded ({type(exc).__name__}: {exc})")
+        if data and self.config.sensor_calibration:
+            calibration = _calibration_fields(data, meta)
+            if calibration is not None:
+                meta = dict(meta, calibration=calibration)
         self._on_frame(source_id, jpeg_bytes, meta)
 
     def _frame_api_phone_name(self, source_id: str) -> str:

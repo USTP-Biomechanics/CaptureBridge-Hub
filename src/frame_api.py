@@ -1,8 +1,9 @@
 """Opt-in local frame API: forwards the live phone JPEGs the Hub already receives to local programs (FastM2S live).
 
 Off by default (``phone_stream.frame_api`` in app_config.json). A TCP server on 127.0.0.1 (``frame_api_port``,
-default 47800); the Hub only offers each completed phone frame (the same JPEG bytes, no decoding, no copy of the video
+default 47800); the Hub offers each completed phone frame (JPEG without phone sensor data, no decoding or second video
 pipeline) and never waits for a client: every client has a one-slot buffer, a newer frame replaces an unsent one.
+Only the separate FastM2S Live server can opt in to an additional calibration object in its frame header.
 
 Protocol (all integers big-endian):
   server -> client: messages = 4-byte header length H, 4-byte payload length P, H bytes UTF-8 JSON header, P bytes.
@@ -51,8 +52,9 @@ class _Client:
 
 class FrameApiServer:
     def __init__(self, port: int = DEFAULT_FRAME_API_PORT, log: Callable[[str], None] = print,
-                 host: str = "127.0.0.1"):
+                 host: str = "127.0.0.1", *, sensor_calibration: bool = False):
         self.log = log
+        self.sensor_calibration = sensor_calibration
         self._clients: list[_Client] = []
         self._lock = threading.Lock()
         self._phones: dict[tuple[str, str], collections.deque] = {}
@@ -77,12 +79,15 @@ class FrameApiServer:
             clients = [c for c in self._clients if c.wants(phone, source_ip)]
         if not clients:
             return
-        message = encode_message({
+        header = {
             "v": 1, "type": "frame", "phone": phone, "source_ip": source_ip,
             "frame_id": int(meta.get("frame_id", 0)), "timestamp_ms": int(meta.get("timestamp_ms", 0)),
             "width": int(meta.get("width", 0)), "height": int(meta.get("height", 0)),
             "rotation": int(meta.get("rotation_quarter_turns", 0)), "received_ms": int(now * 1000),
-        }, jpeg)
+        }
+        if self.sensor_calibration and "calibration" in meta:
+            header["calibration"] = meta["calibration"]
+        message = encode_message(header, jpeg)
         for client in clients:
             with client.cond:
                 if client.frame is not None:

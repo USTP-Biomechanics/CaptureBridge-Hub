@@ -146,7 +146,8 @@ DEFAULT_APP_CONFIG = {
     "phone_stream": {
         "enabled": True,
         "udp_port": 6101,
-        "max_fps": 20,
+        "max_fps": 30,
+        "sensor_calibration": True,
         "jpeg_quality": 70,
         "max_dimension": 1280,
         "socket_buffer_bytes": 4194304,
@@ -668,7 +669,7 @@ except Exception as exc:
             self,
             enabled: bool = True,
             udp_port: int = 6101,
-            max_fps: int = 20,
+            max_fps: int = 30,
             jpeg_quality: int = 70,
             max_dimension: int = 1280,
             socket_buffer_bytes: int = 4194304,
@@ -687,7 +688,7 @@ except Exception as exc:
             return cls(
                 enabled=bool(raw.get("enabled", True)),
                 udp_port=clamp_int(raw.get("udp_port"), 6101, 1024, 65535),
-                max_fps=clamp_int(raw.get("max_fps"), 20, 1, 240),
+                max_fps=clamp_int(raw.get("max_fps"), 30, 1, 240),
                 jpeg_quality=clamp_int(raw.get("jpeg_quality"), 70, 20, 95),
                 max_dimension=clamp_int(raw.get("max_dimension"), 1280, 0, 8192),
                 socket_buffer_bytes=clamp_int(

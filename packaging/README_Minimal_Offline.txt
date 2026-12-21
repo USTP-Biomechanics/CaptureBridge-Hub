@@ -21,7 +21,13 @@ Optional FastM2S Live (development builds)
   FastMesh2Sim installation are bundled here.
   Select a phone under Streams. In Settings > Installation, verify the folder
   containing fastm2s.bat. Click Start FastM2S Live. Leave frame_api off.
-  Local programs can read that preview while Live runs. Use Settings >
+  The preview defaults to 30 fps. For experimental phone calibration use
+  CaptureBridge Sensors on a fixed rear camera at 1x and current FastM2S.
+  Missing camera inputs use visual calibration. Hold still after moving
+  the camera. Use Recalibrate if a move goes undetected.
+  Local programs can read that preview and any attached camera and motion
+  measurements while Live runs. To disable sensor requests set
+  phone_stream.sensor_calibration to false and restart. Use Settings >
   OpenSim angles for graphs and Display and feedback for a target range.
   Detach moves the view to another screen. Stop live restores raw video.
   The overlay stays on the PC and the recording remains unchanged.

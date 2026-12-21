@@ -194,7 +194,7 @@ def _receive(port, phone, ready, latest, stopped):
         for frame in source.frames():
             if stopped.is_set():
                 return
-            latest.append(frame)
+            latest.append((*frame, getattr(source, "calibration", None)))
         raise ConnectionError("The Hub frame stream ended.")
     except Exception as exc:
         ready.put(exc)
@@ -229,7 +229,10 @@ def _run(args, pipe, stopped, commands):
         return
     _send(pipe, {"type": "status", "message": "Loading FastM2S and OpenSim..."})
     with tempfile.TemporaryDirectory(prefix="capturebridge_live_", ignore_cleanup_errors=True) as work:
-        session = LiveSession(resources, yolo, body, fps, work=work, ik_process=True, background=True, overlay=True)
+        sensors = args.sensor_calibration and hasattr(LiveSession, "push_phone")
+        options = {"phone_calibration": True} if sensors else {}
+        session = LiveSession(resources, yolo, body, fps, work=work, ik_process=True, background=True,
+                              overlay=True, **options)
         try:
             history = _History(fps)
             session.mesh = mesh = _MeshPreview(session.mesh)
@@ -258,7 +261,7 @@ def _run(args, pipe, stopped, commands):
                         raise TimeoutError("Phone frames stopped. Check the stream and restart FastM2S.")
                     stopped.wait(0.003)
                     continue
-                index, stamp, image = latest.pop()
+                index, stamp, image, calibration = latest.pop()
                 last_input = time.monotonic()
                 if previous is not None:
                     skipped += max(0, index - previous - 1)
@@ -269,7 +272,10 @@ def _run(args, pipe, stopped, commands):
                 previous_size = image.shape
                 mesh.image = image if mode in ("mesh", "both") else None
                 mesh.vertices = None
-                results = session.push(index, stamp, image)
+                if sensors:
+                    results = session.push_phone(index, stamp, image, calibration)
+                else:
+                    results = session.push(index, stamp, image)
                 times.append(time.monotonic())
                 pair = history.select(index, stamp, image, mesh.vertices, results)
                 if pair is None:
@@ -283,7 +289,9 @@ def _run(args, pipe, stopped, commands):
                 if angles:
                     angles = {k: float(v) for k, v in angles.items() if math.isfinite(v)}
                 rate = (len(times) - 1) / max(times[-1] - times[0], 1e-6)
+                camera = session.phone.label if sensors else ("Visual · update FastM2S" if args.sensor_calibration else "")
                 _send(pipe, dict(type="frame", state=state, index=i, time=t, mode=mode, angles=angles,
+                                 camera=camera, fit=session.fit_status if sensors else "",
                                  fps=round(rate, 1), latency=index - i, skipped=skipped), jpeg)
         finally:
             session.close()
@@ -294,6 +302,7 @@ def main():
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--phone", required=True)
     parser.add_argument("--mode", choices=MODES, default="opensim")
+    parser.add_argument("--sensor-calibration", action="store_true")
     args = parser.parse_args()
     stopped = threading.Event()
     commands = queue.SimpleQueue()

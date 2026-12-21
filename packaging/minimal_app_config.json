@@ -35,7 +35,8 @@
   "phone_stream": {
     "enabled": true,
     "udp_port": 6101,
-    "max_fps": 20,
+    "max_fps": 30,
+    "sensor_calibration": true,
     "jpeg_quality": 70,
     "max_dimension": 1280,
     "socket_buffer_bytes": 4194304,

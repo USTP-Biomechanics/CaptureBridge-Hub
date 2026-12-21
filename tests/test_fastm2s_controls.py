@@ -68,7 +68,7 @@ class ControlsTests(unittest.TestCase):
     def start(self):
         controls = self.controls
         controls.action.invoke()
-        self.worker.start.assert_called_once_with(self.install, controls.server.port, "two")
+        self.worker.start.assert_called_once_with(self.install, controls.server.port, "two", sensor_calibration=True)
         buf = io.BytesIO()
         Image.new("RGB", (160, 90)).save(buf, "JPEG")
         controls._handle(dict(type="frame", state="live", time=1, mode="opensim",

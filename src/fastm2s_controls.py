@@ -20,7 +20,7 @@ from frame_api import FrameApiServer
 MODES = {"OpenSim": "opensim", "Skeleton": "skeleton", "Mesh": "mesh",
          "Mesh + bones": "both", "Original": "original"}
 INSTALL_URL = "https://github.com/marksimonlehner/FastMesh2Sim#install"
-PHASES = {"lock": "Finding subject", "calib": "Calibrating", "gap": "Tracking lost",
+PHASES = {"moving": "Camera moving", "lock": "Finding subject", "calib": "Calibrating", "gap": "Tracking lost",
           "waiting": "Waiting for pose", "live": "Tracking"}
 
 
@@ -106,8 +106,9 @@ class AnglePicker(ttk.Frame):
 class LiveControls(ttk.Frame):
     """Tk owns the controls and display. Only the child process loads GPU libraries."""
 
-    def __init__(self, parent, panels, log):
+    def __init__(self, parent, panels, log, *, sensor_calibration=True):
         super().__init__(parent)
+        self.sensor_calibration = sensor_calibration
         self.panels, self.log = panels, log
         self.worker = WorkerClient()
         self.view = self.server = self.active_key = None
@@ -226,7 +227,8 @@ class LiveControls(ttk.Frame):
             if not messagebox.askokcancel(
                 "Use this FastM2S installation?",
                 f"Run FastM2S {inst.version} from this folder?\n\n{inst.root}\n\n"
-                f"Python\n{inst.python}\n\nDuring Live, local programs can read the selected preview. "
+                f"Python\n{inst.python}\n\nDuring Live, local programs can read the selected preview "
+                "and any camera and motion data sent with it. "
                 "Only use a trusted installation. The Hub will remember your choice.",
                 parent=self,
             ):
@@ -259,11 +261,11 @@ class LiveControls(ttk.Frame):
             return
         # A separate, session-only loopback endpoint serves exactly one selected
         # stream. The user's standalone API setting and subscribers stay intact.
-        self.server = FrameApiServer(port=0, log=self.log)
+        self.server = FrameApiServer(port=0, log=self.log, sensor_calibration=self.sensor_calibration)
         self.active_key = key
         self._busy = "live"
         self._notice.set("Starting FastM2S…")
-        self.worker.start(self.installation, self.server.port, str(key))
+        self.worker.start(self.installation, self.server.port, str(key), sensor_calibration=self.sensor_calibration)
         self._apply_mode()
 
     def offer(self, key, jpeg, meta):
@@ -290,6 +292,10 @@ class LiveControls(ttk.Frame):
         self._last_frame = time.monotonic()
         self.view.show_frame(header, jpeg)
         status = f"FastM2S {self.installation.version} · {PHASES.get(header['state'], 'Live')}"
+        if header.get("camera"):
+            status += " · " + header["camera"]
+        if header.get("fit") and header["state"] in ("live", "calib"):
+            status += " · Fit " + header["fit"]
         if self._notice.get() != status:
             self._notice.set(status)
 
