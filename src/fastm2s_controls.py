@@ -1,6 +1,7 @@
 """Optional FastM2S Live controls for the selected phone's preview panel."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import queue
@@ -12,7 +13,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from fastm2s_client import WorkerClient, find_installation
-from fastm2s_view import JOINTS, LiveView
+from fastm2s_view import CENTRAL, COORDINATES, DEFAULT_ANGLES, GROUPS, JOINTS, LiveView
 from frame_api import FrameApiServer
 
 
@@ -32,6 +33,74 @@ def _load_selection():
         return _selection_file().read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return ""
+
+
+def _angle_file():
+    return _selection_file().with_name("fastm2s-angles.json")
+
+
+def _angle_options():
+    defaults = dict(selected=DEFAULT_ANGLES, angles=True, joint="knee_angle", side="r",
+                    target_min=30, target_max=60)
+    try:
+        raw = json.loads(_angle_file().read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return defaults
+        keys = raw.get("selected")
+        if isinstance(keys, list):
+            selected = tuple(k for k in COORDINATES if k in keys)
+            if selected or not keys:
+                defaults.update(selected=selected, angles=raw.get("angles") is not False)
+        if raw.get("joint") in tuple(JOINTS) and raw.get("side") in ("r", "l"):
+            low, high = float(raw["target_min"]), float(raw["target_max"])
+            if math.isfinite(low) and math.isfinite(high) and low < high:
+                defaults.update(joint=raw["joint"], side=raw["side"], target_min=low, target_max=high)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        pass
+    return defaults
+
+
+class AnglePicker(ttk.Frame):
+    """Local draft of graph choices. Only Apply changes the live display."""
+
+    def __init__(self, parent, selected):
+        super().__init__(parent)
+        self.choices = {}
+        self.count = tk.StringVar(self)
+        buttons = ttk.Frame(self)
+        buttons.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        for label, keys in (("Select all", COORDINATES), ("Clear", ()), ("Defaults", DEFAULT_ANGLES)):
+            ttk.Button(buttons, text=label, command=lambda keys=keys: self.select(keys)).pack(side="left", padx=3)
+        ttk.Label(buttons, textvariable=self.count).pack(side="right", padx=5)
+        for column, (title, group) in enumerate(GROUPS.items()):
+            section = ttk.LabelFrame(self, text=title, padding=8)
+            section.grid(row=1, column=column, sticky="nsew", padx=3)
+            if group is not CENTRAL:
+                for col, label in enumerate(("Right", "Left"), 1):
+                    ttk.Label(section, text=label).grid(row=0, column=col, padx=4)
+            for row, (joint, label) in enumerate(group.items(), 1):
+                if group is CENTRAL:
+                    self._check(section, joint, label).grid(row=row, column=0, sticky="w", pady=3)
+                else:
+                    ttk.Label(section, text=label).grid(row=row, column=0, sticky="w", pady=3)
+                    for col, side in enumerate(("r", "l"), 1):
+                        self._check(section, f"{joint}_{side}", "").grid(row=row, column=col, pady=3)
+        self.select(selected)
+
+    def _check(self, parent, key, label):
+        var = self.choices[key] = tk.BooleanVar(self)
+        return ttk.Checkbutton(parent, name=key, text=label, variable=var, command=self._update_count)
+
+    def select(self, keys):
+        for key, var in self.choices.items():
+            var.set(key in keys)
+        self._update_count()
+
+    def selected(self):
+        return tuple(key for key, var in self.choices.items() if var.get())
+
+    def _update_count(self):
+        self.count.set(f"{len(self.selected())} of {len(self.choices)} selected")
 
 
 class LiveControls(ttk.Frame):
@@ -55,8 +124,7 @@ class LiveControls(ttk.Frame):
         self._notice = tk.StringVar(self)
         self._details = tk.StringVar(self)
         self._mode = tk.StringVar(self, "OpenSim")
-        self.options = dict(angles=True, performance=True, mirror=False, feedback=False,
-                            joint="knee_angle", side="r", target_min=30, target_max=60)
+        self.options = dict(performance=True, mirror=False, feedback=False, **_angle_options())
 
         self.columnconfigure(1, weight=1)
         self.action = ttk.Button(self, text="Start FastM2S Live", command=self._action)
@@ -345,52 +413,83 @@ class LiveControls(ttk.Frame):
 
         win.protocol("WM_DELETE_WINDOW", close)
         win.bind("<Escape>", lambda _: close())
+        tabs = ttk.Notebook(body)
+        tabs.pack(fill="both", expand=True, pady=(0, 12))
+        graphs = ttk.Frame(tabs, padding=12)
+        display_tab = ttk.Frame(tabs, padding=12)
+        setup = ttk.Frame(tabs, padding=12)
+        tabs.add(graphs, text="OpenSim angles")
+        tabs.add(display_tab, text="Display and feedback")
+        tabs.add(setup, text="Installation")
         inst = self.installation
         heading = "FastM2S " + inst.version if inst else "FastM2S installation"
-        ttk.Label(body, text=heading, font=("Segoe UI", 11, "bold")).pack(anchor="w")
+        ttk.Label(setup, text=heading, font=("Segoe UI", 11, "bold")).pack(anchor="w")
         if inst:
-            ttk.Label(body, text=str(inst.root), wraplength=420).pack(anchor="w", pady=3)
-        ttk.Label(body, textvariable=self._details, wraplength=420).pack(anchor="w")
+            ttk.Label(setup, text=str(inst.root), wraplength=480).pack(anchor="w", pady=3)
+        ttk.Label(setup, textvariable=self._details, wraplength=480).pack(anchor="w")
         if inst is None or inst.issue:
-            ttk.Label(body, wraplength=420, text=(
+            tabs.select(setup)
+            ttk.Label(setup, wraplength=480, text=(
                 "Click Complete setup to build the live engines." if inst and inst.can_setup else
                 "Use your approved SAM files or Hugging Face login. Run install.bat in the extracted FastMesh2Sim "
                 "folder, then choose that folder here. Repository access is required."
             )).pack(anchor="w", pady=6)
-        row = ttk.Frame(body)
+        row = ttk.Frame(setup)
         row.pack(fill="x", pady=(6, 14))
         state = "disabled" if self._busy else "normal"
         ttk.Button(row, text="Choose folder…", command=locate, state=state).pack(side="left")
         ttk.Button(row, text="Detect again", command=lambda: (self.scan(), close()), state=state).pack(side="left", padx=5)
         ttk.Button(row, text="Install guide", command=lambda: webbrowser.open(INSTALL_URL)).pack(side="right")
 
-        display = ttk.LabelFrame(body, text="Display", padding=10)
+        flags = {key: tk.BooleanVar(win, self.options[key])
+                 for key in ("angles", "performance", "mirror", "feedback")}
+        ttk.Checkbutton(graphs, text="Show angle graphs", variable=flags["angles"]).pack(anchor="w", pady=(0, 8))
+        picker = AnglePicker(graphs, self.options["selected"])
+        picker.pack(fill="x")
+        ttk.Label(graphs, text="Paired angles share a graph. Use Prev, Next or the mouse wheel to browse.",
+                  wraplength=560).pack(anchor="w", pady=(12, 4))
+        feedback_note = ttk.Label(graphs, foreground="#945500")
+        feedback_note.pack(anchor="w")
+
+        def explain_feedback():
+            feedback_note.configure(text="Turn off participant feedback under Display and feedback to see graphs."
+                                    if flags["feedback"].get() else "")
+
+        explain_feedback()
+        display = ttk.LabelFrame(display_tab, text="Display", padding=10)
         display.pack(fill="x")
-        flags = {}
-        for i, (key, name) in enumerate((("angles", "Angle graphs"), ("performance", "Performance"),
-                                         ("mirror", "Mirror video"), ("feedback", "Participant feedback"))):
-            var = flags[key] = tk.BooleanVar(win, self.options[key])
-            ttk.Checkbutton(display, text=name, variable=var).grid(row=i // 2, column=i % 2, sticky="w", padx=6, pady=3)
-        feedback = ttk.LabelFrame(body, text="Participant feedback", padding=10)
+        for i, (key, name) in enumerate((("performance", "Performance"), ("mirror", "Mirror video"))):
+            ttk.Checkbutton(display, text=name, variable=flags[key]).grid(row=0, column=i, sticky="w", padx=6, pady=3)
+        feedback = ttk.LabelFrame(display_tab, text="Participant feedback", padding=10)
         feedback.pack(fill="x", pady=10)
-        joint = ttk.Combobox(feedback, state="readonly", values=list(JOINTS.values()), width=18)
+        ttk.Checkbutton(feedback, text="Show participant feedback", variable=flags["feedback"],
+                        command=explain_feedback).grid(row=0, column=0, columnspan=4, sticky="w", pady=(0, 8))
+        joint = ttk.Combobox(feedback, state="readonly", values=list(JOINTS.values()), width=24)
         joint.set(JOINTS[self.options["joint"]])
-        joint.grid(row=0, column=0, columnspan=2, sticky="ew")
+        joint.grid(row=1, column=0, columnspan=2, sticky="ew")
         side = ttk.Combobox(feedback, state="readonly", values=["Right", "Left"], width=9)
         side.set("Right" if self.options["side"] == "r" else "Left")
-        side.grid(row=0, column=2, columnspan=2, sticky="ew", padx=(8, 0))
-        side.configure(state="disabled" if self.options["joint"] == "pelvis_tilt" else "readonly")
-        joint.bind("<<ComboboxSelected>>", lambda _: side.configure(
-            state="disabled" if joint.get() == JOINTS["pelvis_tilt"] else "readonly"))
+        side.grid(row=1, column=2, columnspan=2, sticky="ew", padx=(8, 0))
+
+        def update_side(event=None):
+            central = list(JOINTS)[joint.current()] in CENTRAL
+            side.configure(state="disabled" if central else "readonly")
+            if central:
+                side.set("")
+            elif not side.get():
+                side.set("Right" if self.options["side"] == "r" else "Left")
+
+        joint.bind("<<ComboboxSelected>>", update_side)
+        update_side()
         entries = []
         for col, key, name in ((0, "target_min", "Min (°)"), (2, "target_max", "Max (°)")):
-            ttk.Label(feedback, text=name).grid(row=1, column=col, padx=6, pady=8)
+            ttk.Label(feedback, text=name).grid(row=2, column=col, padx=6, pady=8)
             entry = ttk.Entry(feedback, width=8)
             entry.insert(0, str(self.options[key]))
-            entry.grid(row=1, column=col + 1)
+            entry.grid(row=2, column=col + 1)
             entries.append(entry)
         ttk.Label(feedback, text="Feedback replaces the graphs. Mirroring keeps anatomical sides.",
-                  wraplength=390).grid(row=2, column=0, columnspan=4, sticky="w")
+                  wraplength=390).grid(row=3, column=0, columnspan=4, sticky="w")
 
         def apply():
             try:
@@ -400,9 +499,18 @@ class LiveControls(ttk.Frame):
             except ValueError:
                 messagebox.showerror("Target range", "Enter two numbers with the minimum below the maximum.", parent=win)
                 return
-            self.options.update({key: var.get() for key, var in flags.items()},
-                                joint=list(JOINTS)[joint.current()], side=side.get()[0].lower(),
-                                target_min=low, target_max=high)
+            selected = picker.selected()
+            preferences = dict(selected=selected, angles=flags["angles"].get(),
+                               joint=list(JOINTS)[joint.current()], side=side.get()[:1].lower() or self.options["side"],
+                               target_min=low, target_max=high)
+            self.options.update({key: var.get() for key, var in flags.items()})
+            self.options.update(preferences)
+            try:
+                path = _angle_file()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(preferences), encoding="utf-8")
+            except OSError as exc:
+                self.log(f"Could not save FastM2S angle settings ({exc})")
             if self.view is not None:
                 self.view.configure_view(**self.options)
             close()

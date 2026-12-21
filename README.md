@@ -411,7 +411,7 @@ does not include these controls.
    gated SAM files or supply your approved copies as described in that guide.
 2. Launch the development Hub and check the phone under **Streams**. Wait
    for a moving preview. With several streams, choose one beside the Live button.
-3. Check the detected version under **Settings**. Use **Choose folder** to
+3. Check the detected version under **Settings → Installation**. Use **Choose folder** to
    select the folder containing `fastm2s.bat` if needed. **Complete setup**
    runs `fastm2s setup --live` when engine files are missing.
 4. Click **Start FastM2S Live** and confirm the trusted folder and Python
@@ -420,10 +420,23 @@ does not include these controls.
 5. Choose **OpenSim**, **Skeleton**, **Mesh**, **Mesh + bones** or **Original**.
    **Detach** moves the preview to a separate window. F11 toggles fullscreen,
    Esc leaves fullscreen, and closing that window docks it again.
-6. Under **Settings**, choose angle graphs or participant feedback with a
-   joint, side and target interval in degrees. Mirroring keeps anatomical
-   left and right labels. The delay counter measures solver delay in frames,
-   excluding camera, network and display time.
+6. Open **Settings → OpenSim angles**. Choose the movements and sides to
+   graph, then click **Apply**. The embedded and detached previews update
+   without restarting tracking. **Defaults** restores hip flexion, knee
+   flexion, ankle angle and pelvis tilt. Use **Prev**, **Next** or the mouse
+   wheel over the preview if the graphs span multiple pages.
+
+The current FastM2S Live model provides 30 angles in degrees. Each side
+has hip flexion, adduction and rotation, knee flexion, ankle, subtalar and
+toe (MTP) angles, shoulder flexion, adduction and rotation, elbow flexion
+and forearm pronation/supination. The pelvis and lumbar spine each have
+three more angles. Pelvis translations use metres and are excluded.
+
+**Settings → Display and feedback** lets you replace the graphs with one
+angle and a target interval in degrees. Mirroring preserves anatomical left
+and right. The Hub remembers graph choices, feedback angle and target range
+on this PC. The delay counter measures solver delay in frames, excluding
+camera, network and display time.
 
 Use **New subject** when the participant changes and **Recalibrate** after
 moving the camera. **Stop live** restores the raw preview without stopping

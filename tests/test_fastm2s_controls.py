@@ -1,17 +1,27 @@
 """Exercise the Hub phone pane and local server without loading GPU libraries."""
 import io
 import sys
+import tempfile
 import time
 import tkinter as tk
 import unittest
 from pathlib import Path
+from tkinter import ttk
 from unittest.mock import Mock, patch
 
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from fastm2s_client import Installation
+from fastm2s_controls import AnglePicker, _angle_options
+from fastm2s_view import COORDINATES, DEFAULT_ANGLES, JOINTS
 from phone_stream import PhoneStreamConfig, PhoneStreamPane
+
+
+def widgets(parent):
+    for child in parent.winfo_children():
+        yield child
+        yield from widgets(child)
 
 
 class ControlsTests(unittest.TestCase):
@@ -27,6 +37,8 @@ class ControlsTests(unittest.TestCase):
         self.worker = Mock(running=False)
         self.worker.poll.return_value = []
         self.install = Installation(Path("test"), Path("test/python.exe"), "3.8.1")
+        self.preferences = Path(self.enterContext(tempfile.TemporaryDirectory())) / "angles.json"
+        self.enterContext(patch("fastm2s_controls._angle_file", return_value=self.preferences))
         self.enterContext(patch("fastm2s_controls._load_selection", return_value="test"))
         self.detect = self.enterContext(patch("fastm2s_controls.find_installation", return_value=self.install))
         self.enterContext(patch("fastm2s_controls.WorkerClient", return_value=self.worker))
@@ -78,6 +90,58 @@ class ControlsTests(unittest.TestCase):
         self.assertNotEqual(self.pane.frame_api.sock.fileno(), -1)
         self.assertFalse(self.pane.panels["two"].analysis_active)
         self.stop_stream.assert_not_called()
+
+    def button(self, title):
+        return next(w for w in widgets(self.controls._dialog)
+                    if isinstance(w, (ttk.Checkbutton, ttk.Button)) and w.cget("text") == title)
+
+    def test_graph_choices_apply_live_cancel_and_restore(self):
+        self.start()
+        controls = self.controls
+        view = controls.view
+        controls.settings()
+        self.root.update()
+        picker = next(w for w in widgets(controls._dialog) if isinstance(w, AnglePicker))
+        self.assertEqual(picker.selected(), DEFAULT_ANGLES)
+        self.button("Select all").invoke()
+        self.assertEqual(picker.selected(), COORDINATES)
+        self.button("Clear").invoke()
+        for key in ("elbow_flex_l", "lumbar_rotation", "mtp_angle_r"):
+            next(w for w in widgets(picker) if w.winfo_name() == key).invoke()
+        selected = picker.selected()
+        self.button("Apply").invoke()
+        self.assertEqual(_angle_options()["selected"], selected)
+        self.assertEqual([k for k, _ in view._plots], ["mtp_angle", "lumbar_rotation", "elbow_flex"])
+        controls.settings()
+        self.button("Defaults").invoke()
+        self.button("Cancel").invoke()
+        self.assertEqual(controls.options["selected"], selected)
+        self.assertEqual(_angle_options()["selected"], selected)
+        self.assertIs(controls.view, view)
+        self.worker.start.assert_called_once()
+
+    def test_feedback_picker_central_and_bilateral(self):
+        self.controls.settings()
+        self.root.update()
+        joint, side = [w for w in widgets(self.controls._dialog) if isinstance(w, ttk.Combobox)]
+        self.assertEqual(list(joint["values"]), list(JOINTS.values()))
+        joint.set(JOINTS["lumbar_bending"])
+        joint.event_generate("<<ComboboxSelected>>")
+        self.assertTrue(side.instate(["disabled"]))
+        self.assertEqual(side.get(), "")
+        joint.set(JOINTS["arm_add"])
+        joint.event_generate("<<ComboboxSelected>>")
+        self.assertTrue(side.instate(["readonly"]))
+        side.set("Left")
+        self.button("Apply").invoke()
+        self.assertEqual(_angle_options()["joint"], "arm_add")
+        self.assertEqual(_angle_options()["side"], "l")
+
+    def test_read_only_known_angles_and_handle_corrupt_preferences(self):
+        self.preferences.write_text('{"selected":["pelvis_tx","elbow_flex_l","fake"]}')
+        self.assertEqual(_angle_options()["selected"], ("elbow_flex_l",))
+        self.preferences.write_text("invalid")
+        self.assertEqual(_angle_options()["selected"], DEFAULT_ANGLES)
 
     def test_disconnect_closes_detached_view(self):
         self.start()

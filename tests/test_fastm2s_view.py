@@ -8,10 +8,18 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from fastm2s_view import LiveView, _layout, _reading  # noqa: E402
+from fastm2s_view import COORDINATES, JOINTS, LiveView, _layout, _reading  # noqa: E402
 
 
 class DisplayTests(unittest.TestCase):
+    def test_live_rotation_keys(self):
+        unilateral = {"pelvis_tilt", "pelvis_list", "pelvis_rotation",
+                      "lumbar_extension", "lumbar_bending", "lumbar_rotation"}
+        bilateral = ("hip_flexion", "hip_adduction", "hip_rotation", "knee_angle", "ankle_angle",
+                     "subtalar_angle", "mtp_angle", "arm_flex", "arm_add", "arm_rot", "elbow_flex", "pro_sup")
+        self.assertEqual(len(COORDINATES), 30)
+        self.assertEqual(set(COORDINATES), unilateral | {f"{key}_{s}" for key in bilateral for s in "rl"})
+
     def test_select_joint_and_side(self):
         angles = {"knee_angle_l": 0.0, "knee_angle_r": 32, "pelvis_tilt": -12, "hip_flexion_l": float("nan")}
         self.assertEqual(_reading(angles, "knee_angle", "r"), 32)
@@ -23,7 +31,7 @@ class DisplayTests(unittest.TestCase):
     def test_layout_preserves_video_area(self):
         self.assertEqual(_layout(500, 300, False, False), ((500, 300), None))
         self.assertEqual(_layout(120, 80, True, False), ((120, 80), None))
-        for w, h in ((340, 480), (960, 540), (480, 240), (1920, 1080)):
+        for w, h in ((190, 250), (340, 480), (960, 540), (480, 240), (1920, 1080)):
             (vw, vh), (x, y, pw, ph) = _layout(w, h, False, True)
             self.assertEqual((x + pw, y + ph), (w, h))
             self.assertEqual(vw * vh + pw * ph, w * h)
@@ -111,6 +119,43 @@ class ViewTests(unittest.TestCase):
         self.assertIsNone(self.view._photo)
         self.view.show_frame(self.header, b"broken")
         self.assertIsNone(self.view._image)
+
+    def test_reconfigure_side_and_feedback_while_detached(self):
+        self.view.detach()
+        self.view._detached.geometry("+20000+20000")
+        self.root.update()
+        self.view.show_frame(dict(self.header, angles={"arm_rot_l": 15, "arm_rot_r": 7,
+                                                      "pelvis_list": -4}), self.jpeg)
+        self.view.configure_view(selected=("arm_rot_l", "pelvis_list"))
+        self.assertIn("L 15°", self.labels())
+        self.assertIn("-4°", self.labels())
+        self.assertNotIn("R 7°", self.labels())
+        self.assertNotIn("Knee flexion", self.labels())
+        self.view.configure_view(feedback=True, joint="pelvis_list")
+        self.assertIn("Pelvic obliquity", self.labels())
+        self.assertIn("-4.0°", self.labels())
+        self.view.configure_view(selected=())
+        self.assertFalse(set(JOINTS.values()).intersection(self.labels()))
+
+    def test_all_graphs_reachable_in_small_window(self):
+        self.root.geometry("230x320+20000+20000")
+        self.root.update()
+        self.view.configure_view(selected=COORDINATES)
+        self.assertGreater(self.view._pages, 1)
+        found = set()
+        for i in range(self.view._pages):
+            self.assertEqual(self.view._page, i)
+            found.update(self.labels())
+            canvas = self.view._active
+            x1, y1, x2, y2 = canvas.bbox("next")
+            canvas.event_generate("<Button-1>", x=(x1 + x2) // 2, y=(y1 + y2) // 2)
+            canvas.event_generate("<ButtonRelease-1>", x=(x1 + x2) // 2, y=(y1 + y2) // 2)
+        self.assertEqual(self.view._page, 0)
+        self.assertTrue(set(JOINTS.values()).issubset(found))
+        self.root.geometry("1280x720+20000+20000")
+        self.root.update()
+        self.assertEqual(self.view._pages, 1)
+        self.assertTrue(set(JOINTS.values()).issubset(self.labels()))
 
     def test_close_cancels_pending_resize(self):
         self.view.detach()

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Choose any of the 30 live OpenSim angles for graphs and participant
+  feedback. The Hub remembers graph selections and feedback targets locally.
+
 - Start and stop an installed FastM2S Live worker on one phone preview.
   The desktop Hub can display synchronized skeleton, mesh and OpenSim
   overlays with angle graphs, mirrored feedback and a detachable window.
