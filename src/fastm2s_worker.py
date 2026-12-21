@@ -234,6 +234,8 @@ def _run(args, pipe, stopped, commands):
         session = LiveSession(resources, yolo, body, fps, work=work, ik_process=True, background=True,
                               overlay=True, **options)
         try:
+            if hasattr(session, "align_arms"):
+                session.align_arms = True
             history = _History(fps)
             session.mesh = mesh = _MeshPreview(session.mesh)
             faces = session.chain.mhr.faces

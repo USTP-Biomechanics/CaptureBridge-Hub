@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reduce trailing wrists during fast arm movements in the OpenSim preview
+  with current FastM2S main. Earlier installations retain their usual solver.
+
 - Request 30 fps previews by default. With compatible Android and FastM2S
   builds, use frame-matched camera and motion inputs for Live, show camera
   and model fit status, and recalibrate after detected camera movement.

@@ -517,6 +517,10 @@ Expired results are discarded. Tracking loss clears the history.
 the displayed solution. Two frames correspond to about 100 ms at 20 fps
 or 67 ms at 30 fps. This excludes camera, network and display delays.
 Filtering can shift the estimated pose slightly during rapid movement.
+With the latest FastM2S main, the arm solver uses the current body pose and
+centres arm smoothing on the displayed frame at 30 fps. The OpenSim model
+holds the hands rigidly on the forearms. It cannot show wrist bending or
+individual finger motion.
 The Hub's [lag test](#lag-test) measures recording timing separately.
 
 ### Frame API For Local Programs
